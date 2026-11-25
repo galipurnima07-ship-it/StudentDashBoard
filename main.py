@@ -1,6 +1,6 @@
 StudentName="Purnima"
 StudentAge="18"
-StudentAttendance="91%"
+StudentAttendance="97%"
 print("==================")
 print(" Student DashBoard ")
 print("==================")
