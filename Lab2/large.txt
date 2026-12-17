@@ -1,0 +1,5 @@
+Hello!
+Welcome to Python
+This is a sample file
+Learning generators
+Python programming lab
