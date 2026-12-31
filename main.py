@@ -2,6 +2,8 @@ from dataclasses import dataclass, asdict
 from datetime import datetime
 import csv
 import json
+import os
+
 import pandas as pd
 import matplotlib.pyplot as plt
 
@@ -12,7 +14,7 @@ CSV_FILE = "students.csv"
 
 
 # Lambda function
-calculate_average = lambda total, count: total / count
+calculate_average = lambda total, count: total / count if count else 0
 
 
 # Dataclass
@@ -21,35 +23,35 @@ class Student:
     student_id: str
     name: str
     subjects: dict
-    study_date: str
-    total_hours: float
-    average_hours: float
+    study_date: str | None
+    total_hours: float | None
+    average_hours: float | None
     status: str
 
 
-# Function to accept valid study hours
+# Accept valid study hours
 def get_hours(subject):
     while True:
+        value = input(
+            f"Enter study hours for {subject} (Press Enter to skip): "
+        ).strip()
+
+        if value == "":
+            return None
+
         try:
-            value = input(
-                f"Enter study hours for {subject} (Press Enter to skip): "
-            ).strip()
-
-            if value == "":
-                return None
-
             hours = float(value)
-
-            if hours < 0:
-                print("Hours cannot be negative.")
-            else:
-                return hours
-
         except ValueError:
             print("Invalid input! Enter a number.")
+            continue
+
+        # This also rejects "nan" and "inf"
+        if 0 <= hours <= 24:
+            return hours
+        print("Hours must be between 0 and 24.")
 
 
-# Function to validate date
+# Validate date
 def get_date():
     while True:
         study_date = input(
@@ -63,151 +65,135 @@ def get_date():
             datetime.strptime(study_date, "%d-%m-%Y")
             return study_date
         except ValueError:
-            print("Invalid date format!")
+            print("Invalid date format! Use DD-MM-YYYY.")
 
 
-# Function to calculate study status
+# Calculate study status
 def get_status(total):
     if total >= 9:
         return "Good Study Schedule"
     elif total >= 5:
         return "Moderate Study Schedule"
+    return "Increase Study Hours"
+
+
+# Recalculate total, average and status
+def calculate_results(student):
+    if all(value is not None for value in student.subjects.values()):
+        student.total_hours = sum(student.subjects.values())
+        student.average_hours = calculate_average(
+            student.total_hours, len(student.subjects)
+        )
+        student.status = get_status(student.total_hours)
     else:
-        return "Increase Study Hours"
+        student.total_hours = None
+        student.average_hours = None
+        student.status = "Incomplete Study Hours"
 
 
-# Function to save student records in JSON
+# Save student records in JSON
 def save_json(students):
     try:
         student_data = [asdict(student) for student in students]
-
-        with open(JSON_FILE, "w") as file:
+        with open(JSON_FILE, "w", encoding="utf-8") as file:
             json.dump(student_data, file, indent=4)
-
         print("Student records saved in JSON successfully!")
-
     except OSError as error:
         print("Error saving JSON file:", error)
 
 
-# Function to load student records from JSON
+# Load student records from JSON (returns None if the file cannot be read)
 def load_json():
     try:
-        with open(JSON_FILE, "r") as file:
+        with open(JSON_FILE, "r", encoding="utf-8") as file:
             student_data = json.load(file)
 
-        students = []
-
-        for record in student_data:
-            student = Student(**record)
-            students.append(student)
-
+        students = [Student(**record) for record in student_data]
         print("Student records loaded successfully!")
         return students
 
     except FileNotFoundError:
         print("No existing JSON file found. Starting new records.")
         return []
-
-    except (json.JSONDecodeError, TypeError, KeyError) as error:
+    except (OSError, ValueError, TypeError) as error:
         print("Error reading JSON file:", error)
-        return []
+        return None
 
 
-# Function to add student
+# Add student
 def add_student(students):
     print("\n--- ADD STUDENT DETAILS ---")
 
     student_id = input("Enter Student ID: ").strip()
-
     if not student_id:
         print("Student ID cannot be empty.")
         return
 
-    for student in students:
-        if student.student_id == student_id:
-            print("Student ID already exists!")
-            return
+    if any(student.student_id == student_id for student in students):
+        print("Student ID already exists!")
+        return
 
-    name = input(
-        "Enter Student Name (Press Enter to skip): "
-    ).strip()
-
-    if name == "":
-        name = None
+    name = input("Enter Student Name (Press Enter to skip): ").strip()
+    if not name:
+        name = "Not Provided"
 
     while True:
         try:
-            n = int(input("Enter number of subjects: "))
-
-            if n > 0:
+            number_of_subjects = int(input("Enter number of subjects: "))
+            if number_of_subjects > 0:
                 break
-
             print("Enter at least one subject.")
-
         except ValueError:
-            print("Enter a valid number.")
+            print("Enter a valid whole number.")
 
     subjects = {}
-
-    for i in range(n):
-        subject = input(f"Enter Subject {i + 1}: ").strip()
+    for index in range(number_of_subjects):
+        subject = input(f"Enter Subject {index + 1}: ").strip()
 
         while not subject or subject in subjects:
             print("Subject name cannot be empty or duplicated.")
-            subject = input(f"Enter Subject {i + 1}: ").strip()
+            subject = input(f"Enter Subject {index + 1}: ").strip()
 
         subjects[subject] = get_hours(subject)
 
-    study_date = get_date()
-
-    # Calculate total and average
-    if all(value is not None for value in subjects.values()):
-        total = sum(subjects.values())
-        average = calculate_average(total, len(subjects))
-        status = get_status(total)
-    else:
-        total = None
-        average = None
-        status = None
-
     student = Student(
-        student_id,
-        name,
-        subjects,
-        study_date,
-        total,
-        average,
-        status
+        student_id=student_id,
+        name=name,
+        subjects=subjects,
+        study_date=get_date(),
+        total_hours=None,
+        average_hours=None,
+        status=""
     )
+    calculate_results(student)
 
     students.append(student)
     save_json(students)
     print("\nStudent record added successfully!")
 
 
-# Function to display one student
+# Display one student
 def display_student(student):
     print("\nStudent ID:", student.student_id)
     print("Student Name:", student.name)
-    print("Study Date:", student.study_date)
-
+    print("Study Date:", student.study_date or "Not Provided")
     print("\nSubject-wise Study Hours:")
+
     for subject, hours in student.subjects.items():
-        print(subject, ":", hours)
+        print(f"{subject}: {hours if hours is not None else 'Not Provided'}")
 
-    print("Total Hours:", student.total_hours)
-
-    if student.average_hours is not None:
+    if student.total_hours is not None:
+        print("Total Hours:", round(student.total_hours, 2))
         print("Average Hours:", round(student.average_hours, 2))
     else:
+        print("Total Hours: Not Available")
         print("Average Hours: Not Available")
 
     print("Study Status:", student.status)
     print("-" * 50)
 
 
-# Function to view all students
+# View all students
 def view_students(students):
     print("\n--- ALL STUDENT RECORDS ---")
 
@@ -219,7 +205,7 @@ def view_students(students):
         display_student(student)
 
 
-# Function to search student
+# Search student
 def search_student(students):
     student_id = input("\nEnter Student ID to search: ").strip()
 
@@ -232,30 +218,25 @@ def search_student(students):
     print("Student record not found.")
 
 
-# Function to update study hours
+# Update study hours
 def update_student(students):
     student_id = input("\nEnter Student ID to update: ").strip()
 
     for student in students:
         if student.student_id == student_id:
             print("\nStudent Found!")
+            print("Press Enter to keep the current value.")
 
             for subject in student.subjects:
-                student.subjects[subject] = get_hours(subject)
+                hours = get_hours(subject)
+                if hours is not None:
+                    student.subjects[subject] = hours
 
-            student.study_date = get_date()
+            new_date = get_date()
+            if new_date is not None:
+                student.study_date = new_date
 
-            if all(value is not None for value in student.subjects.values()):
-                student.total_hours = sum(student.subjects.values())
-                student.average_hours = calculate_average(
-                    student.total_hours, len(student.subjects)
-                )
-                student.status = get_status(student.total_hours)
-            else:
-                student.total_hours = None
-                student.average_hours = None
-                student.status = None
-
+            calculate_results(student)
             save_json(students)
             print("\nStudent record updated successfully!")
             return
@@ -263,7 +244,7 @@ def update_student(students):
     print("Student record not found.")
 
 
-# Function to delete student
+# Delete student
 def delete_student(students):
     student_id = input("\nEnter Student ID to delete: ").strip()
 
@@ -277,7 +258,7 @@ def delete_student(students):
     print("Student record not found.")
 
 
-# Function to display class summary
+# Display class summary
 def class_summary(students):
     if not students:
         print("No student records available.")
@@ -295,35 +276,29 @@ def class_summary(students):
         print("No complete study-hour records available.")
         return
 
-    total_hours = sum(
-        student.total_hours for student in valid_students
-    )
-    average_hours = total_hours / len(valid_students)
+    total_hours = sum(student.total_hours for student in valid_students)
+    average_hours = calculate_average(total_hours, len(valid_students))
 
     highest_student = max(
-        valid_students,
-        key=lambda student: student.total_hours
+        valid_students, key=lambda student: student.total_hours
     )
 
     print("Students with complete hours:", len(valid_students))
-    print("Total Study Hours:", total_hours)
+    print("Total Study Hours:", round(total_hours, 2))
     print("Class Average:", round(average_hours, 2))
-
     print("\nHighest Study Hours Student:")
     print("Name:", highest_student.name)
-    print("Hours:", highest_student.total_hours)
+    print("Hours:", round(highest_student.total_hours, 2))
 
 
-# Function to display good students
+# Display students with good study schedules
 def good_students(students):
     result = [
-        student.name
-        for student in students
+        student.name for student in students
         if student.status == "Good Study Schedule"
     ]
 
     print("\n--- GOOD STUDY SCHEDULE STUDENTS ---")
-
     if result:
         for name in result:
             print(name)
@@ -331,29 +306,24 @@ def good_students(students):
         print("No students found.")
 
 
-# Function to export student records to CSV
+# Export student records to CSV
 def export_csv(students):
     if not students:
         print("No student records available to export.")
         return
 
     try:
-        with open(CSV_FILE, "w", newline="") as file:
-            fieldnames = [
-                "Student_ID",
-                "Name",
-                "Subjects",
-                "Study_Date",
-                "Total_Hours",
-                "Average_Hours",
-                "Status"
-            ]
+        fieldnames = [
+            "Student_ID", "Name", "Subjects", "Study_Date",
+            "Total_Hours", "Average_Hours", "Status"
+        ]
 
+        with open(CSV_FILE, "w", newline="", encoding="utf-8") as file:
             writer = csv.DictWriter(file, fieldnames=fieldnames)
             writer.writeheader()
 
             for student in students:
-                record = {
+                writer.writerow({
                     "Student_ID": student.student_id,
                     "Name": student.name,
                     "Subjects": json.dumps(student.subjects),
@@ -361,82 +331,82 @@ def export_csv(students):
                     "Total_Hours": student.total_hours,
                     "Average_Hours": student.average_hours,
                     "Status": student.status
-                }
-                writer.writerow(record)
+                })
 
         print("Student dataset exported to CSV successfully!")
-
     except OSError as error:
         print("Error exporting CSV file:", error)
 
 
-# Function to read and display CSV using Pandas
+# Read and display CSV using Pandas
 def view_csv_dataset():
     try:
-        df = pd.read_csv(CSV_FILE)
-
+        # Read IDs as text so that "001" does not become 1
+        df = pd.read_csv(CSV_FILE, dtype={"Student_ID": str})
         print("\n--- STUDENT DATASET FROM CSV ---")
-        print(df)
-
+        print(df.to_string(index=False))
         print("\nDataset Information:")
         print("Total Records:", len(df))
         print("Total Columns:", len(df.columns))
-
         print("\nColumn Names:")
         print(df.columns.tolist())
-
     except FileNotFoundError:
         print("CSV file not found. Export the dataset first.")
-
     except (pd.errors.EmptyDataError, pd.errors.ParserError) as error:
         print("Error reading CSV file:", error)
 
 
-# Function to identify and remove duplicate records
+# Identify and remove duplicate records
 def remove_duplicates():
     try:
-        df = pd.read_csv(CSV_FILE)
-
+        df = pd.read_csv(CSV_FILE, dtype={"Student_ID": str})
         print("\n--- DUPLICATE RECORD ANALYSIS ---")
-        duplicates = df[df.duplicated(subset=["Student_ID"])]
 
+        duplicates = df[df.duplicated(subset=["Student_ID"], keep=False)]
         print("\nDuplicate Records:")
-        print(duplicates)
+        if duplicates.empty:
+            print("No duplicate Student IDs found.")
+        else:
+            print(duplicates.to_string(index=False))
 
-        print("\nTotal Duplicate Records:", len(duplicates))
+        duplicate_count = df.duplicated(
+            subset=["Student_ID"], keep="first"
+        ).sum()
+        print("\nTotal Duplicate Records:", duplicate_count)
 
         cleaned_df = df.drop_duplicates(
-            subset=["Student_ID"],
-            keep="first"
+            subset=["Student_ID"], keep="first"
         )
 
         print("\n--- CLEANED DATASET ---")
-        print(cleaned_df)
+        print(cleaned_df.to_string(index=False))
         print("\nRecords after removing duplicates:", len(cleaned_df))
+
+        cleaned_df.to_csv(CSV_FILE, index=False)
+        print("Cleaned dataset saved to students.csv.")
 
     except FileNotFoundError:
         print("CSV file not found. Export dataset first.")
+    except (pd.errors.EmptyDataError, pd.errors.ParserError, KeyError) as error:
+        print("Error processing CSV file:", error)
 
 
-# Function to read and display JSON using Pandas
+# Read and display JSON using Pandas
 def view_json_dataset():
+    if not os.path.exists(JSON_FILE):
+        print("JSON file not found.")
+        return
+
     try:
-        df = pd.read_json(JSON_FILE)
-
+        df = pd.read_json(JSON_FILE, dtype={"student_id": str})
         print("\n--- STUDENT DATASET FROM JSON ---")
-        print(df)
-
+        print(df.to_string(index=False))
         print("\nDataset Information:")
         print("Total Records:", len(df))
         print("Total Columns:", len(df.columns))
-
         print("\nColumn Names:")
         print(df.columns.tolist())
-
-    except FileNotFoundError:
-        print("JSON file not found.")
-
-    except (ValueError, TypeError) as error:
+    except (OSError, ValueError, TypeError) as error:
         print("Error reading JSON file:", error)
 
 
@@ -486,8 +456,9 @@ def data_management_menu(students):
             save_json(students)
         elif choice == "2":
             loaded_students = load_json()
-            students.clear()
-            students.extend(loaded_students)
+            # Keep the records in memory if loading failed
+            if loaded_students is not None:
+                students[:] = loaded_students
         elif choice == "3":
             export_csv(students)
         elif choice == "4":
@@ -517,86 +488,116 @@ def data_processing_menu():
             print("Invalid choice! Please select 1 or 2.")
 
 
-# Function to create student study-hours line chart
+# Collect names and hours for the charts
+def get_chart_data(students):
+    # The ID keeps students with the same name separate
+    return pd.DataFrame(
+        [
+            {
+                "name": f"{student.name} ({student.student_id})",
+                "total_hours": student.total_hours
+            }
+            for student in students
+            if student.total_hours is not None
+        ]
+    )
+
+
+# Student Study Hours - Line Chart
 def student_study_hours_line_chart(students):
-    if not students:
-        print("No student records available. Add students first.")
-        return
-
-    # Read student records from JSON
-    try:
-        df = pd.read_json(JSON_FILE)
-    except (FileNotFoundError, ValueError) as error:
-        print("Unable to read student data:", error)
-        return
-
-    # Select required columns
-    df = df[["name", "total_hours"]]
-
-    # Remove missing values
-    df = df.dropna(subset=["name", "total_hours"])
+    df = get_chart_data(students)
 
     if df.empty:
         print("No complete study-hour records available for the chart.")
         return
 
-    # Create line chart
-    df.plot(
-        x="name",
-        y="total_hours",
-        kind="line",
+    plt.figure(figsize=(9, 5))
+    plt.plot(
+        df["name"],
+        df["total_hours"],
         marker="o",
         color="green",
         linewidth=2,
         label="Study Hours"
     )
-
     plt.title("Student Study Hours")
     plt.xlabel("Student Names")
     plt.ylabel("Total Study Hours")
     plt.grid(True)
     plt.legend()
+    plt.xticks(rotation=30, ha="right")
     plt.tight_layout()
     plt.show()
-    #Bar graph
-def student_study_hours_bar_chart(students):
 
-    # Read JSON file
-    df = pd.read_json("students.json")
-    # Select required columns
-    df = df[["name", "total_hours"]]
-    # Remove missing values
-    df = df.dropna(subset=["name", "total_hours"])
-    # Create bar chart
-    ax = df.plot(x="name",
-                 y="total_hours",
-                 kind="bar",
-                 color="skyblue",
-                 edgecolor="black",
-                 legend=False)
+
+# Student Study Hours - Bar Chart
+def student_study_hours_bar_chart(students):
+    df = get_chart_data(students)
+
+    if df.empty:
+        print("No complete study-hour records available for the chart.")
+        return
+
+    ax = df.plot(
+        x="name",
+        y="total_hours",
+        kind="bar",
+        color="skyblue",
+        edgecolor="black",
+        legend=False,
+        figsize=(9, 5)
+    )
 
     plt.title("Student Study Hours")
     plt.xlabel("Student Names")
     plt.ylabel("Total Study Hours")
-    # Display values above bars
+
     for bar in ax.patches:
         height = bar.get_height()
-        ax.text(bar.get_x() + bar.get_width() / 2,
-                height,
-                str(height),
-                ha="center",
-                va="bottom")
+        ax.text(
+            bar.get_x() + bar.get_width() / 2,
+            height,
+            f"{height:g}",
+            ha="center",
+            va="bottom"
+        )
+
     plt.grid(axis="y")
+    plt.xticks(rotation=30, ha="right")
     plt.tight_layout()
     plt.show()
+
+
+# Student Study Hours - Pie Chart
+def student_study_hours_pie_chart(students):
+    df = get_chart_data(students)
+
+    if not df.empty:
+        df = df[df["total_hours"] > 0]
+
+    if df.empty:
+        print("No study hour data available!")
+        return
+
+    plt.figure(figsize=(7, 7))
+    plt.pie(
+        df["total_hours"],
+        labels=df["name"],
+        autopct="%1.1f%%",
+        startangle=90
+    )
+    plt.title("Student-wise Study Hours Distribution")
+    plt.show()
+
 
 # Data Visualization submenu
 def data_visualization_menu(students):
     while True:
         print("\n--- DATA VISUALIZATION ---")
-        print("1.student study hours - Line chart")
+        print("1. Student Study Hours - Line Chart")
         print("2. Student Study Hours - Bar Chart")
-        print("3. Back to Main Menu")
+        print("3. Student Study Hours - Pie Chart")
+        print("4. Back to Main Menu")
 
         choice = input("\nEnter your choice: ").strip()
 
@@ -604,33 +605,12 @@ def data_visualization_menu(students):
             student_study_hours_line_chart(students)
         elif choice == "2":
             student_study_hours_bar_chart(students)
-
-
         elif choice == "3":
+            student_study_hours_pie_chart(students)
+        elif choice == "4":
             break
-
         else:
-            print("Invalid choice! Please select 1 or 2.")
-
-def pie_chart(students):
-    names = []
-    study_hours = []
-    for student in students:
-        if student.total_hours is not None and student.total_hours > 0:
-            names.append(student.name)
-            study_hours.append(student.total_hours)
-    if len(study_hours) == 0:
-        print("No study hour data available!")
-        return
-    plt.figure(figsize=(7, 7))
-    plt.pie(
-        study_hours,
-        labels=names,
-        autopct='%1.1f%%',
-        startangle=90
-    )
-    plt.title("Student-wise Study Hours Distribution")
-    plt.show()
+            print("Invalid choice! Please select 1 to 4.")
 
 
 # Class Summary and Reports submenu
@@ -655,8 +635,12 @@ def class_reports_menu(students):
 
 # Main function
 def main():
-    # Load previous student records when the application starts
     students = load_json()
+
+    if students is None:
+        # Stop so that the damaged file is not overwritten
+        print(f"Please fix or rename {JSON_FILE}, then run the program again.")
+        return
 
     while True:
         print("\n" + "=" * 55)
